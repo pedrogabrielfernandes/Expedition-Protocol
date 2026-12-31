@@ -106,6 +106,34 @@
 #define ZUMBI_ACIDO_FRAME_DISPARO 3
 
 /* ================================================================== */
+/*  ZUMBI THRILLER (transformação do ácido  apenas skin diferente)     */
+/*  Usa exatamente os mesmos frames/dimensões/offsets do zumbi ácido,  */
+/*  pois só a skin  é trocada.                           */
+/* ================================================================== */
+#define THRILLER_HBX_OFFSET_X ACIDO_HBX_OFFSET_X
+#define THRILLER_HBX_OFFSET_Y ACIDO_HBX_OFFSET_Y
+#define THRILLER_HBX_W ACIDO_HBX_W
+#define THRILLER_HBX_H ACIDO_HBX_H
+
+#define FRAMES_THRILLER_ATTACK FRAMES_ACIDO_ATTACK
+#define FRAMES_THRILLER_DEAD FRAMES_ACIDO_DEAD
+#define FRAMES_THRILLER_HURT FRAMES_ACIDO_HURT
+#define FRAMES_THRILLER_IDLE FRAMES_ACIDO_IDLE
+#define FRAMES_THRILLER_WALK FRAMES_ACIDO_WALK
+
+#define ZUMBI_THRILLER_SRC_W ZUMBI_ACIDO_SRC_W
+#define ZUMBI_THRILLER_SRC_H ZUMBI_ACIDO_SRC_H
+#define ZUMBI_THRILLER_DRAW_W ZUMBI_ACIDO_DRAW_W
+#define ZUMBI_THRILLER_DRAW_H ZUMBI_ACIDO_DRAW_H
+
+/* distância acumulada de recuo (em pixels) necessária para o ácido
+   se transformar em Thriller ao ser empurrado para trás pelo jogador */
+#define THRILLER_RECUO_LIMIAR 260.0f
+
+/* cooldown mínimo (em segundos) entre risadas do Thriller no estado idle */
+#define THRILLER_HEEHEE_COOLDOWN 2.5
+
+/* ================================================================== */
 /*  PROJÉTIL ÁCIDO                                                      */
 /* ================================================================== */
 #define MAX_PROJETEIS_ACIDO 12
@@ -347,7 +375,7 @@ typedef struct
     int direcao;
     int vivo;
     int vida;
-    int tipo;
+    int tipo; /* 0 = normal | 1 = velocista | 2 = ácido | 3 = thriller */
 
     EstadoZumbi estado;
 
@@ -374,6 +402,11 @@ typedef struct
 
     int ataque_som_tocado;
     int ataque_resultado;
+
+    /* ---- Transformação Thriller ---- */
+    float distancia_recuo;
+    int virou_thriller;
+    double tempo_ultimo_heehee;
 } Inimigo;
 
 typedef struct
@@ -463,6 +496,12 @@ typedef struct
     ALLEGRO_BITMAP *walk, *attack, *hurt, *dead, *idle;
 } ZumbiAcidoSprites;
 
+/* Mesma estrutura do zumbi ácido: só a skin (sprite sheet) é diferente */
+typedef struct
+{
+    ALLEGRO_BITMAP *walk, *attack, *hurt, *dead, *idle;
+} ZumbiThrillerSprites;
+
 typedef struct
 {
     ALLEGRO_SAMPLE *katana12;
@@ -496,6 +535,13 @@ typedef struct
     ALLEGRO_SAMPLE *morte_acido;
     ALLEGRO_SAMPLE *impacto_espada;
 
+    /* ---- Sons exclusivos do zumbi Thriller (Michael Jackson) ---- */
+    ALLEGRO_SAMPLE *thriller_musica_spawn;
+    ALLEGRO_SAMPLE *thriller_heehee;
+    ALLEGRO_SAMPLE *thriller_michael_cospe_acido;
+    ALLEGRO_SAMPLE *thriller_dano_michael;
+    ALLEGRO_SAMPLE *thriller_morte_michael;
+
     ALLEGRO_SAMPLE *padrao;
     ALLEGRO_SAMPLE *jogar;
     ALLEGRO_SAMPLE *esc_som;
@@ -520,14 +566,17 @@ typedef struct
     int boss_tocando;
 
     /* ---- Efeitos sonoros exclusivos do boss ---- */
-    ALLEGRO_SAMPLE *boss_spawn;         /* toca ao boss entrar em cena      */
-    ALLEGRO_SAMPLE *boss_furioso;       /* transição fase 2 e fase 3        */
-    ALLEGRO_SAMPLE *boss_ataque;        /* boss inicia um ataque            */
-    ALLEGRO_SAMPLE *boss_espada;        /* espada do boss acerta o jogador  */
-    ALLEGRO_SAMPLE *boss_ataque_errou;  /* swing do boss erra               */
-    ALLEGRO_SAMPLE *boss_morte;         /* boss morre                       */
-    ALLEGRO_SAMPLE *boss_dano;          /* boss recebe dano                 */
-    ALLEGRO_SAMPLE *boss_dano_sofrido;  /* jogador leva dano do boss        */
+    ALLEGRO_SAMPLE *boss_spawn;
+    ALLEGRO_SAMPLE *boss_furioso;
+    ALLEGRO_SAMPLE *boss_ataque;
+    ALLEGRO_SAMPLE *boss_espada;
+    ALLEGRO_SAMPLE *boss_ataque_errou;
+    ALLEGRO_SAMPLE *boss_morte;
+    ALLEGRO_SAMPLE *boss_dano;
+    ALLEGRO_SAMPLE *boss_dano_sofrido;
+    ALLEGRO_SAMPLE *boss_batida;
+    ALLEGRO_SAMPLE *fogo_caindo;
+    ALLEGRO_SAMPLE *fogo_dano;
 } Sons;
 
 #endif

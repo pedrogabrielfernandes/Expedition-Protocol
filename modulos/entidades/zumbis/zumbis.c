@@ -37,6 +37,27 @@ static int slot_livre(Horda *h)
     return -1;
 }
 
+static int eh_tipo_acido_ou_thriller(const Inimigo *z)
+{
+    return (z->tipo == 2 || z->tipo == 3);
+}
+
+/* ================================================================== */
+/*  Helper: risada periódica do Thriller durante o estado idle         */
+/* ================================================================== */
+static void thriller_idle_heehee(Inimigo *z, Sons *sons)
+{
+    if (z->tipo != 3)
+        return;
+
+    double agora = al_get_time();
+    if (agora - z->tempo_ultimo_heehee < THRILLER_HEEHEE_COOLDOWN)
+        return;
+
+    tocar(sons->thriller_heehee);
+    z->tempo_ultimo_heehee = agora;
+}
+
 static void spawnar_zumbi(Horda *h, Sons *sons, int s,
                           float sx_, float sy_, int spawn_tipo)
 {
@@ -47,8 +68,8 @@ static void spawnar_zumbi(Horda *h, Sons *sons, int s,
     z->x_inicial = sx_;
     z->y_inicial = sy_;
     z->patrol_base = sx_;
-    z->patrol_dir = 1.0f; 
-    z->direcao = 0;       
+    z->patrol_dir = 1.0f;
+    z->direcao = 0;
     z->vivo = 1;
     z->estado = ZUM_WALK;
     z->frame = (float)(rand() % 8);
@@ -67,6 +88,10 @@ static void spawnar_zumbi(Horda *h, Sons *sons, int s,
     z->tempo_morte = 0.0;
     z->explodiu = 0;
     z->mutante = 0;
+
+    z->distancia_recuo = 0.0f;
+    z->virou_thriller = 0;
+    z->tempo_ultimo_heehee = 0.0;
 
     int roll = rand() % 100;
 
@@ -106,6 +131,31 @@ static void spawnar_zumbi(Horda *h, Sons *sons, int s,
 }
 
 /* ================================================================== */
+/*  TRANSFORMAÇÃO  ÁCIDO -> THRILLER (Michael Jackson)                 */
+/* ================================================================== */
+static void transformar_em_thriller(Inimigo *z, Sons *sons)
+{
+    if (z->tipo != 2 || z->virou_thriller)
+        return;
+
+    z->tipo = 3;
+    z->virou_thriller = 1;
+    z->distancia_recuo = 0.0f;
+    z->tempo_ultimo_heehee = 0.0;
+
+    z->velocidade *= 1.35f;
+
+    z->estado = ZUM_IDLE;
+    z->frame = 0.0f;
+    z->ataque_som_tocado = 0;
+    z->ataque_resultado = 0;
+    z->tempo_ataque = al_get_time() + 0.6;
+
+    tocar(sons->thriller_musica_spawn);
+    tocar(sons->thriller_heehee);
+}
+
+/* ================================================================== */
 /*  HORDA  INIT                                                        */
 /* ================================================================== */
 void horda_init(Horda *h)
@@ -131,21 +181,20 @@ void horda_atualizar_spawn(Horda *h, Sons *sons, float jogador_y, const ConfigMa
         return;
     if (jogador_y < SPAWN_MIN_JOGADOR_Y)
         return;
- 
-    /* Se cfg for NULL por acidente, usa o mapa 0 como fallback seguro */
+
     if (!cfg)
         cfg = mapa_obter(0);
- 
+
     int acido_vivo = 0;
     for (int i = 0; i < MAX_ZUMBIS_TELA; i++)
-        if (h->pool[i].vivo && h->pool[i].tipo == 2)
+        if (h->pool[i].vivo && eh_tipo_acido_ou_thriller(&h->pool[i]))
             acido_vivo = 1;
     if (acido_vivo)
         return;
- 
+
     if (zumbis_vivos_na_tela(h) > 2)
         return;
- 
+
     if (--h->timer_onda <= 0)
     {
         int restam = TOTAL_ZUMBIS_FASE - h->total_spawned;
@@ -154,27 +203,25 @@ void horda_atualizar_spawn(Horda *h, Sons *sons, float jogador_y, const ConfigMa
             para_spawn = restam;
         else
             para_spawn = 5;
- 
+
         tocar(sons->horda_som);
- 
+
         for (int n = 0; n < para_spawn; n++)
         {
             int s = slot_livre(h);
             if (s < 0)
                 break;
- 
+
             float sx_, sy_;
             int lado = rand() % 2;
- 
-            /* Limites de spawn vindos do ConfigMapa, não de #defines */
+
             if (h->spawns_esq >= cfg->max_spawns_esq)
-                lado = 1;   /* força spawn direito */
+                lado = 1;
             if (h->spawns_dir >= cfg->max_spawns_dir)
-                lado = 0;   /* força spawn esquerdo */
- 
+                lado = 0;
+
             if (lado == 0)
             {
-                /* Spawn esquerdo/topo  região definida pelo mapa */
                 float range = cfg->spawn_esq.x_max - cfg->spawn_esq.x_min;
                 sx_ = cfg->spawn_esq.x_min + (float)(rand() % (int)range);
                 sy_ = cfg->spawn_esq.y;
@@ -182,13 +229,12 @@ void horda_atualizar_spawn(Horda *h, Sons *sons, float jogador_y, const ConfigMa
             }
             else
             {
-                /* Spawn direito  região definida pelo mapa */
                 float range = cfg->spawn_dir.x_max - cfg->spawn_dir.x_min;
                 sx_ = cfg->spawn_dir.x_min + (float)(rand() % (int)range);
                 sy_ = cfg->spawn_dir.y;
                 h->spawns_dir++;
             }
- 
+
             spawnar_zumbi(h, sons, s, sx_, sy_, 0);
             h->total_spawned++;
         }
@@ -242,7 +288,6 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                                ALLEGRO_BITMAP *mapa, const ConfigMapa *cfg)
 {
     double agora = al_get_time();
-    (void)sons;
 
     if (!cfg)
         cfg = mapa_obter(0);
@@ -253,9 +298,11 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
         if (!z->vivo)
             continue;
 
+        int acido_like = eh_tipo_acido_ou_thriller(z);
+
         if (z->estado == ZUM_DEAD)
         {
-            if (z->tipo == 2)
+            if (acido_like)
             {
                 if (!z->explodiu)
                 {
@@ -289,7 +336,6 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
             continue;
         }
 
-        
         if (z->stunado)
         {
             double elapsed = agora - z->tempo_stun;
@@ -300,6 +346,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                 z->frame += 0.05f;
                 if (z->frame >= FRAMES_ZUMBI_IDLE)
                     z->frame = 0.0f;
+                thriller_idle_heehee(z, sons);
                 continue;
             }
             else
@@ -328,7 +375,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
 
         if (z->estado == ZUM_ATTACK || z->estado == ZUM_BITE)
         {
-            if (z->tipo == 2)
+            if (acido_like)
             {
                 int frame_antes = (int)z->frame;
                 if (z->mutante)
@@ -344,7 +391,10 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                     float bx_ = z->x + ACIDO_HBX_OFFSET_X + ACIDO_HBX_W / 2.0f;
                     float by_ = z->y + ACIDO_HBX_OFFSET_Y + ACIDO_HBX_H / 2.0f;
                     projetil_acido_spawn(bx_, by_, z->direcao);
-                    tocar(sons->cuspindo_acido);
+                    if (z->tipo == 3)
+                        tocar(sons->thriller_michael_cospe_acido);
+                    else
+                        tocar(sons->cuspindo_acido);
                     z->ataque_som_tocado = 1;
                 }
 
@@ -386,7 +436,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
         float jx = j->mov.x, jy = j->mov.y;
 
         float zumbi_cx, zumbi_cy;
-        if (z->tipo == 2)
+        if (acido_like)
         {
             zumbi_cx = z->x + ACIDO_HBX_OFFSET_X + ACIDO_HBX_W / 2.0f;
             zumbi_cy = z->y + ACIDO_HBX_OFFSET_Y + ACIDO_HBX_H / 2.0f;
@@ -408,13 +458,12 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
         int zumbi_abaixo = (z->y > jy_ref + ZUMBI_ABAIXO_MARGEM);
         int jogador_alto = (jy_ref < cfg->nivel_alto_y);
 
-    
         if (!jogador_morto && z->y < cfg->nivel_alto_y && jy_ref >= cfg->nivel_alto_y)
         {
             float passo;
 
-            if (z->tipo == 2)
-                passo = z->velocidade * 0.4f; 
+            if (acido_like)
+                passo = z->velocidade * 0.4f;
             else
                 passo = z->velocidade;
 
@@ -423,7 +472,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
 
             z->direcao = 0;
 
-            if (z->tipo == 2)
+            if (acido_like)
             {
                 z->estado = ZUM_WALK;
                 z->frame += 0.07f;
@@ -480,7 +529,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                         z->x = nx_z;
                     z->direcao = 0;
                 }
-                if (z->tipo == 2)
+                if (acido_like)
                 {
                     z->estado = ZUM_WALK;
                     z->frame += 0.07f;
@@ -510,7 +559,6 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                 continue;
             }
 
-            
             if (agora - z->tempo_ataque > 1.5)
             {
                 z->tempo_ataque = agora;
@@ -525,7 +573,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
             if (z->patrol_dir != 0.0f)
             {
                 float vel_patrulha;
-                if (z->tipo == 2)
+                if (acido_like)
                     vel_patrulha = z->velocidade * 0.4f;
                 else
                     vel_patrulha = PATRULHA_VEL;
@@ -541,7 +589,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                 else
                     z->direcao = ALLEGRO_FLIP_HORIZONTAL;
                 z->estado = ZUM_WALK;
-                if (z->tipo == 2)
+                if (acido_like)
                 {
                     z->frame += 0.07f;
                     if (z->frame >= FRAMES_ACIDO_WALK)
@@ -557,11 +605,12 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
             else
             {
                 z->estado = ZUM_IDLE;
-                if (z->tipo == 2)
+                if (acido_like)
                 {
                     z->frame += 0.05f;
                     if (z->frame >= FRAMES_ACIDO_IDLE)
                         z->frame = 0.0f;
+                    thriller_idle_heehee(z, sons);
                 }
                 else
                 {
@@ -573,7 +622,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
             continue;
         }
 
-        if (z->tipo == 2)
+        if (acido_like)
         {
             float dy_nivel = zumbi_cy - jog_cy;
             if (dy_nivel < -80.0f)
@@ -603,6 +652,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                     z->frame += 0.05f;
                     if (z->frame >= FRAMES_ACIDO_IDLE)
                         z->frame = 0.0f;
+                    thriller_idle_heehee(z, sons);
                 }
                 continue;
             }
@@ -633,6 +683,9 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
 
                 if (z->frame >= FRAMES_ACIDO_WALK)
                     z->frame = 0.0f;
+
+                if (z->tipo == 2)
+                    z->distancia_recuo = 0.0f;
             }
             else if (dist <= ZUMBI_ACIDO_DIST_MUITO_PERTO)
             {
@@ -662,6 +715,13 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
 
                     if (z->frame >= FRAMES_ACIDO_WALK)
                         z->frame = 0.0f;
+
+                    if (z->tipo == 2)
+                    {
+                        z->distancia_recuo += passo;
+                        if (z->distancia_recuo >= THRILLER_RECUO_LIMIAR)
+                            transformar_em_thriller(z, sons);
+                    }
                 }
                 else
                 {
@@ -682,15 +742,14 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                     {
                         z->estado = ZUM_IDLE;
                         z->frame += 0.06f;
-
                         if (z->frame >= FRAMES_ACIDO_IDLE)
                             z->frame = 0.0f;
+                        thriller_idle_heehee(z, sons);
                     }
                 }
             }
             else
             {
-                
                 if (dx_signed > 0)
                     z->direcao = 0;
                 else
@@ -702,10 +761,13 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                     z->frame += 0.06f;
                     if (z->frame >= FRAMES_ACIDO_IDLE)
                         z->frame = 0.0f;
+                    thriller_idle_heehee(z, sons);
                 }
                 double cooldown;
                 if (z->mutante)
                     cooldown = 1.6;
+                else if (z->tipo == 3)
+                    cooldown = ZUMBI_ACIDO_COOLDOWN_ATAQUE * 0.75;
                 else
                     cooldown = ZUMBI_ACIDO_COOLDOWN_ATAQUE;
 
@@ -722,6 +784,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
                     z->frame += 0.06f;
                     if (z->frame >= FRAMES_ACIDO_IDLE)
                         z->frame = 0.0f;
+                    thriller_idle_heehee(z, sons);
                 }
             }
             continue;
@@ -785,6 +848,7 @@ void horda_atualizar_movimento(Horda *h, Jogador *j, Sons *sons,
         }
     }
 }
+
 /* ================================================================== */
 /*  HORDA  VERIFICAR ATAQUE DO SAMURAI                                 */
 /* ================================================================== */
@@ -841,8 +905,10 @@ void horda_verificar_ataque(Horda *h, Jogador *jog, Sanidade *san, Sons *sons, A
         if (agora - z->ultimo_dano_recebido < KNOCKBACK_ZUMBI_DURACAO)
             continue;
 
+        int acido_like = eh_tipo_acido_ou_thriller(z);
+
         float hzx, hzy, hzw, hzh;
-        if (z->tipo == 2)
+        if (acido_like)
         {
             hzx = z->x + ACIDO_HBX_OFFSET_X;
             hzy = z->y + ACIDO_HBX_OFFSET_Y;
@@ -888,11 +954,14 @@ void horda_verificar_ataque(Horda *h, Jogador *jog, Sanidade *san, Sons *sons, A
             {
                 z->estado = ZUM_DEAD;
                 z->frame = 0;
-                if (z->tipo == 2)
+                if (acido_like)
                 {
                     z->tempo_morte = al_get_time();
                     z->explodiu = 0;
-                    tocar(sons->morte_acido);
+                    if (z->tipo == 3)
+                        tocar(sons->thriller_morte_michael);
+                    else
+                        tocar(sons->morte_acido);
                 }
                 else if (z->tipo == 1)
                     tocar(sons->morte_velocista);
@@ -910,6 +979,8 @@ void horda_verificar_ataque(Horda *h, Jogador *jog, Sanidade *san, Sons *sons, A
             {
                 if (z->tipo == 1)
                     tocar(sons->dano_sofrido_velocista);
+                else if (z->tipo == 3)
+                    tocar(sons->thriller_dano_michael);
                 else if (z->tipo == 2)
                     tocar(sons->dano_zumbi_acido);
                 else
@@ -942,7 +1013,7 @@ void horda_verificar_dano_jogador(Horda *h, Jogador *jog,
         Inimigo *z = &h->pool[i];
         if (!z->vivo || z->estado == ZUM_DEAD)
             continue;
-        if (z->tipo == 2)
+        if (eh_tipo_acido_ou_thriller(z))
             continue;
         if (z->estado != ZUM_ATTACK && z->estado != ZUM_BITE)
             continue;
@@ -1029,8 +1100,8 @@ void horda_verificar_dano_jogador(Horda *h, Jogador *jog,
 /* ================================================================== */
 /*  HORDA  DESENHO                                                     */
 /* ================================================================== */
-void horda_desenhar(Horda *h, ZumbiSprites *spr,
-                    ZumbiAcidoSprites *spr_acido)
+void horda_desenhar(Horda *h, ZumbiSprites *spr, ZumbiAcidoSprites *spr_acido,
+                    ZumbiThrillerSprites *spr_thriller)
 {
     for (int i = 0; i < MAX_ZUMBIS_TELA; i++)
     {
@@ -1038,31 +1109,41 @@ void horda_desenhar(Horda *h, ZumbiSprites *spr,
         if (!z->vivo)
             continue;
 
+        int acido_like = eh_tipo_acido_ou_thriller(z);
+        int eh_thriller = (z->tipo == 3);
+
         ALLEGRO_BITMAP *sheet = NULL;
         int max_f = FRAMES_ZUMBI_WALK;
 
-        if (z->tipo == 2)
+        if (acido_like)
         {
+            int thriller_ok = (spr_thriller != NULL);
+
             switch (z->estado)
             {
             case ZUM_WALK:
-                sheet = spr_acido->walk;
+                sheet = (eh_thriller && thriller_ok && spr_thriller->walk)
+                        ? spr_thriller->walk : spr_acido->walk;
                 max_f = FRAMES_ACIDO_WALK;
                 break;
             case ZUM_ATTACK:
-                sheet = spr_acido->attack;
+                sheet = (eh_thriller && thriller_ok && spr_thriller->attack)
+                        ? spr_thriller->attack : spr_acido->attack;
                 max_f = FRAMES_ACIDO_ATTACK;
                 break;
             case ZUM_HURT:
-                sheet = spr_acido->hurt;
+                sheet = (eh_thriller && thriller_ok && spr_thriller->hurt)
+                        ? spr_thriller->hurt : spr_acido->hurt;
                 max_f = FRAMES_ACIDO_HURT;
                 break;
             case ZUM_DEAD:
-                sheet = spr_acido->dead;
+                sheet = (eh_thriller && thriller_ok && spr_thriller->dead)
+                        ? spr_thriller->dead : spr_acido->dead;
                 max_f = FRAMES_ACIDO_DEAD;
                 break;
             default:
-                sheet = spr_acido->idle;
+                sheet = (eh_thriller && thriller_ok && spr_thriller->idle)
+                        ? spr_thriller->idle : spr_acido->idle;
                 max_f = FRAMES_ACIDO_IDLE;
                 break;
             }
@@ -1101,17 +1182,21 @@ void horda_desenhar(Horda *h, ZumbiSprites *spr,
                 break;
             }
         }
+
         if (!sheet)
         {
-            if (z->tipo == 2)
-                sheet = spr_acido->walk;
+            if (acido_like)
+                sheet = spr_acido ? spr_acido->walk : NULL;
             else
-                sheet = spr->walk;
+                sheet = spr ? spr->walk : NULL;
         }
+
+        if (!sheet)
+            continue;
 
         int fz = (int)z->frame % max_f;
 
-        if (z->tipo == 2)
+        if (acido_like)
         {
             ALLEGRO_COLOR tint_acido = al_map_rgb(255, 255, 255);
             if (z->estado == ZUM_DEAD && !z->explodiu && z->tempo_morte > 0.0)
@@ -1155,19 +1240,19 @@ void horda_desenhar(Horda *h, ZumbiSprites *spr,
         {
             float bw2 = 55.0f;
             float draw_w;
-            if (z->tipo == 2)
+            if (acido_like)
                 draw_w = ZUMBI_ACIDO_DRAW_W;
             else
                 draw_w = ZUMBI_DRAW_W;
 
             float draw_y;
-            if (z->tipo == 2)
+            if (acido_like)
                 draw_y = z->y - 40;
             else
                 draw_y = z->y;
 
             float offset_barra;
-            if (z->tipo == 2)
+            if (acido_like)
                 offset_barra = 60.0f;
             else
                 offset_barra = 20.0f;
@@ -1366,7 +1451,7 @@ void explosoes_acidas_atualizar(Horda *h, Jogador *jog, VidaStatus *vidas,
                 else
                     kb_dir = -1.0f;
 
-                jog->mov.x += kb_dir * KNOCKBACK_SAMURAI_X; 
+                jog->mov.x += kb_dir * KNOCKBACK_SAMURAI_X;
                 jog->mov.vel_y = -6.0f;
 
                 if (kb_dir > 0)
@@ -1395,8 +1480,10 @@ void explosoes_acidas_atualizar(Horda *h, Jogador *jog, VidaStatus *vidas,
                 if (!z->vivo || z->estado == ZUM_DEAD)
                     continue;
 
+                int acido_like = eh_tipo_acido_ou_thriller(z);
+
                 float zx, zy, zw, zh;
-                if (z->tipo == 2)
+                if (acido_like)
                 {
                     zx = z->x + ACIDO_HBX_OFFSET_X;
                     zy = z->y + ACIDO_HBX_OFFSET_Y;
@@ -1446,11 +1533,14 @@ void explosoes_acidas_atualizar(Horda *h, Jogador *jog, VidaStatus *vidas,
                         kb_dir = -1.0f;
                     z->x += kb_dir * KNOCKBACK_ZUMBI_X;
 
-                    if (z->tipo == 2)
+                    if (acido_like)
                     {
                         z->tempo_morte = al_get_time();
                         z->explodiu = 0;
-                        tocar(sons->morte_acido);
+                        if (z->tipo == 3)
+                            tocar(sons->thriller_morte_michael);
+                        else
+                            tocar(sons->morte_acido);
                     }
                     else if (z->tipo == 1)
                         tocar(sons->morte_velocista);

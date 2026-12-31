@@ -200,6 +200,21 @@ Sons carregar_sons(void)
     Sons s;
     memset(&s, 0, sizeof(Sons));
 
+    /*
+     * FIX (som da batida do boss não tocava): por padrão o Allegro
+     * não reserva nenhuma voz de sample. Sem vozes reservadas, quando
+     * vários al_play_sample() competem no mesmo instante (ex.:
+     * boss_ataque + boss_batida + boss_dano_sofrido tocando juntos no
+     * golpe de impacto), os sons que "chegam depois" internamente
+     * podem simplesmente ser descartados sem nenhum erro/aviso. Como
+     * batida.wav sempre toca exatamente junto com boss_ataque (ver
+     * boss_impacto_atualizar), ele era o mais propenso a ser
+     * silenciosamente cortado. Reservar vozes suficientes aqui
+     * garante que os SFX simultâneos do jogo (samurai + zumbis +
+     * boss + fogo, etc.) tenham onde tocar.
+     */
+    al_reserve_samples(32);
+
     s.volume_sfx    = VOLUME_PADRAO;
     s.volume_musica = VOLUME_PADRAO;
     s.mudo_sfx      = 0;
@@ -289,6 +304,13 @@ Sons carregar_sons(void)
     s.selecao_som   = al_load_sample("assets/sons/game/selecao.wav");
     s.horda_som     = al_load_sample("assets/sons/Zumbi/horda.wav");
 
+    /* ---- Fogo (chuva de fogo do boss) ---- */
+    s.fogo_caindo = al_load_sample("assets/sons/game/fogo_caindo.wav");
+    s.fogo_dano   = al_load_sample("assets/sons/game/fogo_dano.wav");
+
+    if (!s.fogo_caindo) puts("Aviso: assets/sons/game/fogo_caindo.wav nao encontrado");
+    if (!s.fogo_dano)   puts("Aviso: assets/sons/game/fogo_dano.wav nao encontrado");
+
     /* ---- Zumbi ácido ---- */
     s.acido_impacto    = al_load_sample("assets/sons/Zumbi/acido/acido_impacto.wav");
     s.cuspindo_acido   = al_load_sample("assets/sons/Zumbi/acido/cuspindo_acido.wav");
@@ -307,6 +329,8 @@ Sons carregar_sons(void)
     s.boss_morte        = al_load_sample("assets/sons/Boss/boss_morte.wav");
     s.boss_dano         = al_load_sample("assets/sons/Boss/dano_boss.wav");
     s.boss_dano_sofrido = al_load_sample("assets/sons/Boss/dano_sofrido_boss.wav");
+    /* Som da batida do golpe no chão (ataque de impacto, fases 2/3) */
+    s.boss_batida       = al_load_sample("assets/sons/Boss/batida.wav");
 
     if (!s.boss_spawn)        puts("Aviso: assets/sons/Boss/boss_spawn.wav nao encontrado");
     if (!s.boss_furioso)      puts("Aviso: assets/sons/Boss/boss_furioso.wav nao encontrado");
@@ -316,6 +340,20 @@ Sons carregar_sons(void)
     if (!s.boss_morte)        puts("Aviso: assets/sons/Boss/boss_morte.wav nao encontrado");
     if (!s.boss_dano)         puts("Aviso: assets/sons/Boss/boss_dano.wav nao encontrado");
     if (!s.boss_dano_sofrido) puts("Aviso: assets/sons/Boss/boss_dano_sofrido.wav nao encontrado");
+    if (!s.boss_batida)       puts("Aviso: assets/sons/Boss/batida.wav nao encontrado");
+
+    /* ---- Zumbi Thriller (Michael Jackson) ---- */
+    s.thriller_musica_spawn       = al_load_sample("assets/sons/Thriller/musica_spawn.wav");
+    s.thriller_heehee              = al_load_sample("assets/sons/Thriller/heehee.wav");
+    s.thriller_michael_cospe_acido = al_load_sample("assets/sons/Thriller/michael_cospe_acido.wav");
+    s.thriller_dano_michael        = al_load_sample("assets/sons/Thriller/dano_michael.wav");
+    s.thriller_morte_michael       = al_load_sample("assets/sons/Thriller/morte_michael.wav");
+
+    if (!s.thriller_musica_spawn)       puts("Aviso: assets/sons/Thriller/musica_spawn.wav nao encontrado");
+    if (!s.thriller_heehee)              puts("Aviso: assets/sons/Thriller/heehee.wav nao encontrado");
+    if (!s.thriller_michael_cospe_acido) puts("Aviso: assets/sons/Thriller/michael_cospe_acido.wav nao encontrado");
+    if (!s.thriller_dano_michael)        puts("Aviso: assets/sons/Thriller/dano_michael.wav nao encontrado");
+    if (!s.thriller_morte_michael)       puts("Aviso: assets/sons/Thriller/morte_michael.wav nao encontrado");
 
     return s;
 }
@@ -373,6 +411,10 @@ void destruir_sons(Sons *s)
     if (s->selecao_som)   al_destroy_sample(s->selecao_som);
     if (s->horda_som)     al_destroy_sample(s->horda_som);
 
+    /* ---- Fogo (chuva de fogo do boss) ---- */
+    if (s->fogo_caindo) al_destroy_sample(s->fogo_caindo);
+    if (s->fogo_dano)   al_destroy_sample(s->fogo_dano);
+
     /* ---- Zumbi ácido ---- */
     if (s->acido_impacto)    al_destroy_sample(s->acido_impacto);
     if (s->cuspindo_acido)   al_destroy_sample(s->cuspindo_acido);
@@ -391,6 +433,14 @@ void destruir_sons(Sons *s)
     if (s->boss_morte)        al_destroy_sample(s->boss_morte);
     if (s->boss_dano)         al_destroy_sample(s->boss_dano);
     if (s->boss_dano_sofrido) al_destroy_sample(s->boss_dano_sofrido);
+    if (s->boss_batida)       al_destroy_sample(s->boss_batida);
+
+    /* ---- Zumbi Thriller (Michael Jackson) ---- */
+    if (s->thriller_musica_spawn)       al_destroy_sample(s->thriller_musica_spawn);
+    if (s->thriller_heehee)              al_destroy_sample(s->thriller_heehee);
+    if (s->thriller_michael_cospe_acido) al_destroy_sample(s->thriller_michael_cospe_acido);
+    if (s->thriller_dano_michael)        al_destroy_sample(s->thriller_dano_michael);
+    if (s->thriller_morte_michael)       al_destroy_sample(s->thriller_morte_michael);
 
     if (g_sons_ativo == s)
         g_sons_ativo = NULL;

@@ -31,7 +31,7 @@
 /* ===== [CUTSCENE] ================================================== */
 #include "modulos/cutciene/cutciene.h"
 
-/* ===== [SELEÃ‡ÃƒO DE FASE + PROGRESSO] =============================== */
+/* ===== [SELEÇÃO DE FASE + PROGRESSO] =============================== */
 #include "modulos/interface/selecao_fase/selecao_fase.h"
 /* =================================================================== */
 
@@ -258,7 +258,7 @@ int main(void)
   progresso_carregar(&prog);
 
   /* ================================================================
-     LOOP EXTERNO: Menu -> SeleÃ§Ã£o de fase -> Jogo -> (repete)
+     LOOP EXTERNO: Menu -> Seleção de fase -> Jogo -> (repete)
      ================================================================ */
   int rodando_global = 1;
 
@@ -272,7 +272,7 @@ int main(void)
 
     al_flush_event_queue(queue);
 
-    /* ---- Tela de seleÃ§Ã£o de fases ---- */
+    /* ---- Tela de seleção de fases ---- */
     int fase_escolhida =
         tela_selecao_fase(queue, timer, fonte, fonte_hud, &prog, &sons);
     if (fase_escolhida < 0)
@@ -280,7 +280,7 @@ int main(void)
 
     al_flush_event_queue(queue);
 
-    /* ===== [CUTSCENE] â€“ sÃ³ exibe antes da fase 0 =============== */
+    /* ===== [CUTSCENE] ? só exibe antes da fase 0 =============== */
     if (fase_escolhida == 0)
     {
       parar_musica_fundo(&sons);
@@ -333,7 +333,7 @@ int main(void)
     /* ===== [/CUTSCENE] ========================================== */
 
     /* ----------------------------------------------------------------
-       Inicializa cenÃ¡rio da fase escolhida
+       Inicializa cenário da fase escolhida
     ---------------------------------------------------------------- */
     int mapa_idx = fase_escolhida;
     const ConfigMapa *cfg = mapa_obter(mapa_idx);
@@ -344,7 +344,7 @@ int main(void)
     gerar_mapa_colisao(mapa);
     jog_mapa_ptr = mapa;
 
-    /* ---- MÃºsica da fase ---- */
+    /* ---- Música da fase ---- */
     if (mapa_idx == 3)
     {
       parar_musica_fundo(&sons);
@@ -356,7 +356,7 @@ int main(void)
       tocar_musica_fundo(&sons);
     }
 
-    /* ---- sprites (inalterados) --------------------------------- */
+    /* ---- sprites ---- */
     SamuraiSprites sam_spr;
     sam_spr.idle = al_load_bitmap("assets/sprites/Samurai/Idle.png");
     sam_spr.run = al_load_bitmap("assets/sprites/Samurai/Run.png");
@@ -385,6 +385,18 @@ int main(void)
     zum_acido_spr.hurt = al_load_bitmap("assets/sprites/Zumbi-acido/Hurt.png");
     zum_acido_spr.dead = al_load_bitmap("assets/sprites/Zumbi-acido/Dead.png");
     zum_acido_spr.idle = al_load_bitmap("assets/sprites/Zumbi-acido/Idle.png");
+
+    ZumbiThrillerSprites zum_thriller_spr;
+    zum_thriller_spr.walk =
+        al_load_bitmap("assets/sprites/Zumbi-thriller/WalkMJ.png");
+    zum_thriller_spr.attack =
+        al_load_bitmap("assets/sprites/Zumbi-thriller/AttackMJ.png");
+    zum_thriller_spr.hurt =
+        al_load_bitmap("assets/sprites/Zumbi-thriller/HurtMJ.png");
+    zum_thriller_spr.dead =
+        al_load_bitmap("assets/sprites/Zumbi-thriller/DeadMJ.png");
+    zum_thriller_spr.idle =
+        al_load_bitmap("assets/sprites/Zumbi-thriller/IdleMJ.png");
 
     ALLEGRO_BITMAP *spr_acido_projetil =
         al_load_bitmap("assets/itens/acido.png");
@@ -424,8 +436,13 @@ int main(void)
     }
     if (!spr_pocao)
       puts("Aviso: assets/itens/pocao.png nao encontrado");
+    if (!zum_thriller_spr.walk || !zum_thriller_spr.attack ||
+        !zum_thriller_spr.hurt || !zum_thriller_spr.dead ||
+        !zum_thriller_spr.idle)
+      puts("Aviso: sprites do Thriller nao encontrados em "
+           "assets/sprites/Zumbi-thriller/");
 
-    /* ---- estado do jogo --------------------------------------- */
+    /* ---- estado do jogo ---- */
     Jogador jogador = {0};
     jogador.mov.x = cfg->jogador_spawn_x;
     jogador.mov.y = cfg->jogador_spawn_y;
@@ -436,7 +453,7 @@ int main(void)
     jogador.ultimo_ataque = -999.0;
     jogador.dash_fuga_ultimo = -999.0;
 
-    /* ---- [BOSS] InicializaÃ§Ã£o ---------------------------------- */
+    /* ---- [BOSS] Inicialização ---- */
     Boss boss = {0};
     BossSprites boss_spr = {0};
     int boss_ativo_nessa_fase = (mapa_idx == 3);
@@ -453,7 +470,7 @@ int main(void)
         boss_init(&boss, 1350.0f, 100.0f);
       }
     }
-    /* ---- [/BOSS] ----------------------------------------------- */
+    /* ---- [/BOSS] ---- */
 
     Sanidade sanidade = {MAX_SANIDADE, 0, 0, 0, 0.0, 0};
     sanidade.ultimo_abate = al_get_time();
@@ -500,7 +517,7 @@ int main(void)
     ALLEGRO_KEYBOARD_STATE state;
 
     /* ============================================================
-       LOOP PRINCIPAL (desta sessÃ£o / conjunto de fases)
+       LOOP PRINCIPAL
        ============================================================ */
     while (rodando)
     {
@@ -678,19 +695,39 @@ int main(void)
             if (!colide_mapa(mapa, nx_f, jogador.mov.y))
               jogador.mov.x = nx_f;
             jogador.dash_fuga_dist -= move;
+
             double agora_dash = al_get_time();
+
+            /* ---- Dash stuna zumbis próximos ---- */
             for (int iz = 0; iz < MAX_ZUMBIS_TELA; iz++)
             {
               Inimigo *z = &horda.pool[iz];
               if (!z->vivo || z->estado == ZUM_DEAD || z->stunado)
                 continue;
+
+              float hbx_ox, hbx_oy, hbx_w, hbx_h;
+              if (z->tipo == 2 || z->tipo == 3)
+              {
+                hbx_ox = ACIDO_HBX_OFFSET_X;
+                hbx_oy = ACIDO_HBX_OFFSET_Y;
+                hbx_w  = ACIDO_HBX_W;
+                hbx_h  = ACIDO_HBX_H;
+              }
+              else
+              {
+                hbx_ox = ZUMBI_HBX_OFFSET_X;
+                hbx_oy = ZUMBI_HBX_OFFSET_Y;
+                hbx_w  = ZUMBI_HBX_W;
+                hbx_h  = ZUMBI_HBX_H;
+              }
               float dist_x =
-                  fabsf((z->x + ZUMBI_HBX_OFFSET_X + ZUMBI_HBX_W / 2.0f) -
+                  fabsf((z->x + hbx_ox + hbx_w / 2.0f) -
                         (jogador.mov.x + HITBOX_W / 2.0f));
               float dist_y =
-                  fabsf((z->y + ZUMBI_HBX_OFFSET_Y + ZUMBI_HBX_H / 2.0f) -
+                  fabsf((z->y + hbx_oy + hbx_h / 2.0f) -
                         (jogador.mov.y + HITBOX_H / 2.0f));
-              if (dist_x < 70.0f && dist_y < 70.0f)
+              float raio = (z->tipo == 2 || z->tipo == 3) ? 180.0f : 70.0f;
+              if (dist_x < raio && dist_y < raio)
               {
                 float kb_dir;
                 if (z->x > jogador.mov.x)
@@ -707,7 +744,29 @@ int main(void)
                 tocar(sons.zumbi_knockback);
               }
             }
+
+            /* ---- Dash quebra projéteis de ácido ---- */
+            for (int ip = 0; ip < MAX_PROJETEIS_ACIDO; ip++)
+            {
+              ProjetilAcido *p = &g_projeteis_acido[ip];
+              if (!p->ativo || p->impactou)
+                continue;
+
+              float px_ = p->x - ACIDO_PROJETIL_HBX_W / 2.0f;
+              float py_ = p->y - ACIDO_PROJETIL_HBX_H / 2.0f;
+
+              if (jogador.mov.x < px_ + ACIDO_PROJETIL_HBX_W &&
+                  jogador.mov.x + HITBOX_W > px_ &&
+                  jogador.mov.y < py_ + ACIDO_PROJETIL_HBX_H &&
+                  jogador.mov.y + HITBOX_H > py_)
+              {
+                p->impactou = 1;
+                p->frame = 5.0f;
+                tocar(sons.impacto_espada);
+              }
+            }
           }
+
           if (jogador.dash_fuga_dist <= 0.0f)
           {
             jogador.dash_fuga_ativo = 0;
@@ -928,12 +987,11 @@ int main(void)
         explosoes_acidas_atualizar(&horda, &jogador, vetor_vidas, &sanidade,
                                    &sons);
 
-        /* ---- [BOSS] LÃ³gica --------------------------------- */
+        /* ---- [BOSS] Lógica ---- */
         if (boss_ativo_nessa_fase && boss.ativo)
         {
           boss_atualizar(&boss, &jogador, &sons, mapa, vetor_vidas);
 
-          /* Dano do samurai no boss */
           if (jogador.atacando && !jogador.dash_fuga_ativo)
           {
             float bx1 = boss.x + BOSS_HBX_OFFSET_X;
@@ -944,12 +1002,12 @@ int main(void)
             float jx1, jx2;
             const float alcance = 60.0f;
 
-            if (jogador.direcao == 0) // olhando para a direita
+            if (jogador.direcao == 0)
             {
               jx1 = jogador.mov.x + HITBOX_OFFSET_X + HITBOX_W;
               jx2 = jx1 + alcance;
             }
-            else // olhando para a esquerda
+            else
             {
               jx2 = jogador.mov.x + HITBOX_OFFSET_X;
               jx1 = jx2 - alcance;
@@ -969,7 +1027,7 @@ int main(void)
                 dano_sam = DANO_ATK1;
               boss_receber_dano(&boss, dano_sam, &sons);
             }
-          } /* Boss derrotado â†’ conclui fase */
+          }
           if (boss_derrotado(&boss) && !horda.fase_concluida)
           {
             horda.fase_concluida = 1;
@@ -981,7 +1039,7 @@ int main(void)
             }
           }
         }
-        /* ---- [/BOSS] --------------------------------------- */
+        /* ---- [/BOSS] ---- */
 
         {
           double agora_poc = al_get_time();
@@ -1037,18 +1095,18 @@ int main(void)
       al_draw_bitmap(bg, 0, 0, 0);
       desenhar_matriz_fundo(matriz_dec, lm * cm, t_agora);
       pocao_desenhar(&pocao, spr_pocao);
-      horda_desenhar(&horda, &zum_spr, &zum_acido_spr);
+      horda_desenhar(&horda, &zum_spr, &zum_acido_spr, &zum_thriller_spr);
       projeteis_acido_desenhar(spr_acido_projetil);
       explosoes_acidas_desenhar(explosao_acida_frames);
       desenhar_samurai(&jogador, &sam_spr);
 
-      /* ---- [BOSS] Desenho ------------------------------------ */
+      /* ---- [BOSS] Desenho ---- */
       if (boss_ativo_nessa_fase && boss.ativo)
       {
         boss_desenhar(&boss, &boss_spr);
         boss_desenhar_hud(&boss, fonte_hud);
       }
-      /* ---- [/BOSS] ------------------------------------------- */
+      /* ---- [/BOSS] ---- */
 
       desenhar_overlay_sanidade(&sanidade);
 
@@ -1069,7 +1127,6 @@ int main(void)
       desenhar_hud_carga_atk2(&jogador, fonte_hud);
       desenhar_icones_audio(&sons, fonte_hud, mouse_x, mouse_y);
 
-      /* Indicador de fase atual no canto superior direito */
       {
         char txt_fase[32];
         sprintf(txt_fase, "FASE %d", mapa_idx + 1);
@@ -1124,7 +1181,7 @@ int main(void)
                              &tempo, cfg);
           restaurar_todas_vidas(vetor_vidas);
 
-          /* ---- [BOSS] Reiniciar apÃ³s game over ----------- */
+          /* ---- [BOSS] Reiniciar após game over ---- */
           boss_ativo_nessa_fase = (mapa_idx == 3);
           if (boss_ativo_nessa_fase)
           {
@@ -1132,7 +1189,7 @@ int main(void)
               boss_sprites_carregar(&boss_spr);
             boss_init(&boss, 1350.0f, 100.0f);
           }
-          /* ---- [/BOSS] ----------------------------------- */
+          /* ---- [/BOSS] ---- */
 
           pausado = 0;
           roda_aberta = 0;
@@ -1161,13 +1218,12 @@ int main(void)
           al_flush_event_queue(queue);
           continue;
         }
-        /* NÃ£o reiniciou: volta ao menu principal */
         rodando = 0;
         continue;
       }
 
       /* ============================================================
-         FASE CONCLUÃDA (horda derrotada nesse mapa)
+         FASE CONCLUÍDA
          ============================================================ */
       if (horda.fase_concluida && !sanidade.game_over)
       {
@@ -1179,7 +1235,6 @@ int main(void)
           som_finish_tocado = 1;
         }
 
-        /* Flash de vitÃ³ria */
         al_draw_filled_rectangle(0, 0, LARGURA, ALTURA,
                                  al_map_rgba(0, 120, 40, 30));
         const char *txt_vitoria;
@@ -1194,9 +1249,7 @@ int main(void)
         al_flip_display();
         al_rest(1.5);
 
-        /* ---- Salva progresso (desbloqueia prÃ³xima fase) ---- */
         progresso_avancar_fase(&prog, mapa_idx);
-        /* ---- Ranking da fase ---- */
         tela_ranking(queue, timer, fonte, fonte_hud, &tempo, tempo.atual);
         int existe_proximo_mapa = (mapa_idx < mapa_total() - 1);
         if (existe_proximo_mapa)
@@ -1207,21 +1260,19 @@ int main(void)
               queue, timer, fonte, fonte_hud, mapa_idx, proximo_idx,
               cfg_prox);
 
-          /* ---- [BOSS] TransiÃ§Ã£o de fase ------------------ */
-          /* Destroi sprites do boss ao sair da fase 4 */
+          /* ---- [BOSS] Transição de fase ---- */
           if (boss_ativo_nessa_fase)
           {
             boss_sprites_destruir(&boss_spr);
             boss_ativo_nessa_fase = 0;
           }
-          /* Ativa boss se a nova fase for a fase do boss */
           if (proximo_idx == 3)
           {
             boss_ativo_nessa_fase = 1;
             boss_sprites_carregar(&boss_spr);
             boss_init(&boss, 1350.0f, 100.0f);
           }
-          /* ---- [/BOSS] ----------------------------------- */
+          /* ---- [/BOSS] ---- */
 
           mapa_idx = proximo_idx;
           cfg = cfg_prox;
@@ -1264,13 +1315,12 @@ int main(void)
           continue;
         }
 
-        /* Era o Ãºltimo mapa: encerra essa sessÃ£o, volta ao menu */
         rodando = 0;
         continue;
       }
-    } /* fim loop principal desta sessÃ£o */
+    } /* fim loop principal */
 
-    /* ---- Cleanup de bitmaps da sessÃ£o ---- */
+    /* ---- Cleanup de bitmaps ---- */
     if (bg)
       al_destroy_bitmap(bg);
     if (mapa)
@@ -1297,6 +1347,16 @@ int main(void)
     al_destroy_bitmap(zum_acido_spr.hurt);
     al_destroy_bitmap(zum_acido_spr.dead);
     al_destroy_bitmap(zum_acido_spr.idle);
+    if (zum_thriller_spr.walk)
+      al_destroy_bitmap(zum_thriller_spr.walk);
+    if (zum_thriller_spr.attack)
+      al_destroy_bitmap(zum_thriller_spr.attack);
+    if (zum_thriller_spr.hurt)
+      al_destroy_bitmap(zum_thriller_spr.hurt);
+    if (zum_thriller_spr.dead)
+      al_destroy_bitmap(zum_thriller_spr.dead);
+    if (zum_thriller_spr.idle)
+      al_destroy_bitmap(zum_thriller_spr.idle);
     al_destroy_bitmap(spr_acido_projetil);
     for (int i = 0; i < FRAMES_EXPLOSAO_ACIDA; i++)
       if (explosao_acida_frames[i])
@@ -1311,10 +1371,10 @@ int main(void)
     al_destroy_bitmap(habilidade2);
     al_destroy_bitmap(habilidade3);
 
-    /* ---- [BOSS] Cleanup final da sessÃ£o ----------------------- */
+    /* ---- [BOSS] Cleanup final ---- */
     if (boss_ativo_nessa_fase)
       boss_sprites_destruir(&boss_spr);
-    /* ---- [/BOSS] ----------------------------------------------- */
+    /* ---- [/BOSS] ---- */
 
     free(vetor_vidas);
     liberar_matriz(matriz_dec, lm * cm);
@@ -1322,7 +1382,7 @@ int main(void)
     if (!rodando_global)
       break;
 
-  } /* fim loop externo (menu -> jogo -> menu) */
+  } /* fim loop externo */
 
   /* ---- Cleanup global ---- */
   destruir_sons(&sons);
